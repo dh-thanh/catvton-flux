@@ -1,4 +1,4 @@
-import spaces
+# import spaces
 
 import gradio as gr
 from tryon_inference import run_inference
@@ -16,7 +16,7 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 
 print("Start loading LoRA weights")
 state_dict, network_alphas = FluxFillPipeline.lora_state_dict(
-    pretrained_model_name_or_path_or_dict="xiaozaa/catvton-flux-lora-alpha",     ## The tryon Lora weights
+    pretrained_model_name_or_path_or_dict="/SSD1/workspace/Tryonic-AI/huggingface_models/catvton-flux-lora-alpha",     ## The tryon Lora weights
     weight_name="pytorch_lora_weights.safetensors",
     return_alphas=True
 )
@@ -25,7 +25,7 @@ if not is_correct_format:
     raise ValueError("Invalid LoRA checkpoint.")
 print('Loading diffusion model ...')
 pipe = FluxFillPipeline.from_pretrained(
-    "black-forest-labs/FLUX.1-Fill-dev",
+    "/SSD1/workspace/Tryonic-AI/huggingface_models/FLUX.1-Fill-dev",
     torch_dtype=torch.bfloat16
 ).to(device)
 FluxFillPipeline.load_lora_into_transformer(
@@ -36,7 +36,7 @@ FluxFillPipeline.load_lora_into_transformer(
 
 print('Loading Finished!')
 
-@spaces.GPU
+# @spaces.GPU
 def gradio_inference(
     image_data, 
     garment, 

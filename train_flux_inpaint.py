@@ -173,65 +173,109 @@ def log_validation(
     # run inference
     generator = torch.Generator(device=accelerator.device).manual_seed(args.seed) if args.seed else None
     # autocast_ctx = torch.autocast(accelerator.device.type) if not is_final_validation else nullcontext()
-    autocast_ctx = nullcontext()
+    # autocast_ctx = nullcontext()
 
-    with autocast_ctx:
-        images = []
-        prompts = []
-        control_images = []
-        control_masks = []
-        for batch in dataloader:
-            
-            # prompt = batch['caption_cloth']
-            prompt = [""
-                f"The pair of images highlights a clothing and its styling on a model, high resolution, 4K, 8K; "
-                f"[IMAGE1] Detailed product shot of a clothing"
-                f"[IMAGE2] The same cloth is worn by a model in a lifestyle setting."
-                # "[IMAGE1] A sleek black long-sleeved top is displayed against a neutral backdrop, featuring distinctive elbow pads, "
-                # "a classic round neckline, and a cropped silhouette that combines 90s-inspired design with modern minimalism. "
-                # "The garment showcases clean lines and a fitted cut, embracing realistic body proportions; "
-                # "[IMAGE2] The same top is worn by a model in a lifestyle setting, where the versatile black fabric drapes naturally, "
-                # "emphasizing its superflat construction and thin material. The styling creates a retro-contemporary fusion, "
-                # "reminiscent of 60s fashion while maintaining a timeless cloud jumper aesthetic, all captured in a sophisticated black box presentation."
-            ] * len(batch['image'])
-            control_image = batch['image'] 
-            control_mask = batch['inpaint_mask']
-            
+    # with autocast_ctx:
+    images = []
+    prompts = []
+    control_images = []
+    control_masks = []
+    debug_images = []
+    src_images =[]
+    pred_images = []
+    inpaint_images = []
+    for i, batch in enumerate(dataloader):
         
-            height = args.height
-            width = args.width*2
-            
-            result = pipeline(
-                prompt=prompt,
-                height=height,
-                width=width,
-                image=control_image,
-                mask_image=control_mask,
-                num_inference_steps=28,
-                generator=generator,
-                guidance_scale=30,
-            ).images
-            
-            images.extend(result)
-            prompts.extend(prompt)
-            control_images.extend(control_image)
-            control_masks.extend(control_mask)
+        # prompt = batch['caption_cloth']
+        prompt = [""
+            f"The pair of images highlights a clothing and its styling on a model, high resolution, 4K, 8K; "
+            f"[IMAGE1] Detailed product shot of a clothing"
+            f"[IMAGE2] The same cloth is worn by a model in a lifestyle setting."
+            # "[IMAGE1] A sleek black long-sleeved top is displayed against a neutral backdrop, featuring distinctive elbow pads, "
+            # "a classic round neckline, and a cropped silhouette that combines 90s-inspired design with modern minimalism. "
+            # "The garment showcases clean lines and a fitted cut, embracing realistic body proportions; "
+            # "[IMAGE2] The same top is worn by a model in a lifestyle setting, where the versatile black fabric drapes naturally, "
+            # "emphasizing its superflat construction and thin material. The styling creates a retro-contemporary fusion, "
+            # "reminiscent of 60s fashion while maintaining a timeless cloud jumper aesthetic, all captured in a sophisticated black box presentation."
+        ] * len(batch['image'])
+        control_image = batch['image'] 
+        control_mask = batch['inpaint_mask']
+        
+    
+        height = args.height
+        width = args.width*2
+        
+        result = pipeline(
+            prompt=prompt,
+            height=height,
+            width=width,
+            image=control_image[0],
+            mask_image=control_mask[0],
+            num_inference_steps=28,
+            generator=generator,
+            max_sequence_length=512,
+            guidance_scale=30,
+        ).images
+        control_mask_np = control_mask[0].cpu().numpy()
+        inpaint_img = control_image * (1 - control_mask_np)
+        src_img_np = control_image[0].cpu().numpy()
+        # pred_img_np = np.transpose(np.array(result[0]),(2,0,1))
+        transform = transforms.Compose([
+                transforms.ToTensor(),                     # (C,H,W), values in [0,1]
+                transforms.Normalize([0.5, 0.5, 0.5],      # mean
+                            [0.5, 0.5, 0.5])      # std → scales [0,1] → [-1,1]
+            ])
+        pred_img_test = transform(result[0]).cpu().numpy()
+        debug_image = np.concatenate([src_img_np, inpaint_img[0], pred_img_test], axis=-1)
+        debug_image = torch.from_numpy(debug_image[None,...])
+        
+        debug_images.append(debug_image)
+        images.extend(result)
+        prompts.extend(prompt)
+        control_images.extend(control_image)
+        control_masks.extend(control_mask)
+        src_images.extend(src_img_np[None,...])
+        pred_images.extend(pred_img_test[None,...])
+        inpaint_images.extend(inpaint_img[None,...])
+        if i >= 20:
+            break
 
     for tracker in accelerator.trackers:
         phase_name = tag
         if tracker.name == "wandb":
+            print(control_images[0].shape)
             tracker.log(
                 {
-                    phase_name: [
-                        wandb.Image(
-                            image, 
-                            caption=f"{i} {prompt}",
-                        ) 
-                        for i, (image, prompt, control_mask) in enumerate(zip(images, prompts, control_masks))
-                    ],
-                    f"{phase_name}_control_images": [
-                        wandb.Image(control_image, caption=f"{i} Control Image")
-                        for i, control_image in enumerate(control_images)
+                    # phase_name: [
+                    #     wandb.Image(
+                    #         image, 
+                    #         caption=f"{i} {prompt}",
+                    #     ) 
+                    #     for i, (image, prompt, control_mask) in enumerate(zip(images, prompts, control_masks))
+                    # ],
+                    # f"{phase_name}_control_images": [
+                    #     wandb.Image(control_image, caption=f"{i} Control Image")
+                    #     for i, control_image in enumerate(control_images)
+                    # ],
+                    # f"{phase_name}_control_mask": [
+                    #     wandb.Image(control_image, caption=f"{i} Control Mask")
+                    #     for i, control_image in enumerate(control_masks)
+                    # ],
+                    # f"{phase_name}_src": [
+                    #     wandb.Image(control_image, caption=f"{i} src Image")
+                    #     for i, control_image in enumerate(src_images)
+                    # ],
+                    # f"{phase_name}_inpaint": [
+                    #     wandb.Image(control_image, caption=f"{i} inpaint Image")
+                    #     for i, control_image in enumerate(inpaint_images)
+                    # ],
+                    # f"{phase_name}_pred": [
+                    #     wandb.Image(control_image, caption=f"{i} pred Image")
+                    #     for i, control_image in enumerate(pred_images)
+                    # ],
+                    f"{phase_name}_debug": [
+                        wandb.Image(debug_image, caption=f"{i} Debug Image")
+                        for i, debug_image in enumerate(debug_images)
                     ],
                 }
             )
@@ -762,7 +806,7 @@ def main(args):
     
     train_verification_dataset = VitonHDTestDataset(
         dataroot_path=args.dataroot,
-        phase="train",
+        phase="validation",
         order="paired",
         size=(args.height, args.width),
         data_list=args.train_verification_list,

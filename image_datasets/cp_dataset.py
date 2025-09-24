@@ -19,6 +19,9 @@ from PIL import Image, ImageDraw
 from torch.utils.data import DataLoader
 from transformers import CLIPImageProcessor
 
+import sys
+sys.path.append('/SSD1/workspace/Tryonic-AI/projects/catvton-flux/')
+from mask_utils.utils import generate_mask
 
 debug_mode=False
 
@@ -124,8 +127,11 @@ class VitonHDTestDataset(data.Dataset):
         ).resize((self.width,self.height))
         image = self.transform(im_pil_big)
 
-        mask = Image.open(os.path.join(self.dataroot, self.phase, "agnostic-mask", im_name.replace('.jpg','_mask.png'))).resize((self.width,self.height))
+        mask = Image.open(os.path.join(self.dataroot, self.phase, "rectangle-agnostic-mask", im_name.replace('.jpg','_mask.png'))).resize((self.width,self.height))
         mask = self.toTensor(mask)
+        # rec_mask = generate_mask(im_pil_big, "Upper-body", 0, 0, 0, 0)
+        # rec_mask_tensor = self.toTensor(rec_mask)
+        # mask = rec_mask_tensor
         mask = mask[:1]
         mask = 1-mask
         im_mask = image * mask
@@ -161,7 +167,18 @@ class VitonHDTestDataset(data.Dataset):
 
 
 if __name__ == "__main__":
-    dataset = CPDataset("/data/user/gjh/VITON-HD", 512, mode="train", unpaired=False)
-    loader = DataLoader(dataset, batch_size=4, shuffle=False, num_workers=4)
-    for data in loader:
-        pass
+    train_dataset = VitonHDTestDataset(
+        dataroot_path="/workspace/Try-on-Product/datasets/zalando-hd-resized/",
+        phase="train",
+        order="paired",
+        size=(768, 576),
+        data_list="VITONHD_train_paired.txt",
+    )
+
+    train_dataloader = torch.utils.data.DataLoader(
+        train_dataset,
+        shuffle=False,
+        batch_size=1,
+    )
+    for step, batch in enumerate(train_dataloader):
+        print(batch["im_name"])

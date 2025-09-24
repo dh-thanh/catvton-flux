@@ -1,11 +1,13 @@
 import argparse
 import torch
 from diffusers.utils import load_image, check_min_version
-from diffusers import FluxPriorReduxPipeline, FluxFillPipeline
+# from diffusers import FluxPriorReduxPipeline, FluxFillPipeline
+from diffusers import FluxFillPipeline
 from diffusers import FluxTransformer2DModel
 import numpy as np
 from torchvision import transforms
-
+import time
+from PIL import Image
 def run_inference(
     image_path,
     mask_path,
@@ -44,7 +46,8 @@ def run_inference(
     # Load and process images
     # print("image_path", image_path)
     image = load_image(image_path).convert("RGB").resize(size)
-    mask = load_image(mask_path).convert("RGB").resize(size)
+    # mask = load_image(mask_path).convert("RGB").resize(size)
+    mask = mask_path.resize(size)
     garment = load_image(garment_path).convert("RGB").resize(size)
 
     # Transform images using the new preprocessing
@@ -79,7 +82,18 @@ def run_inference(
     width = size[0]
     garment_result = result.crop((0, 0, width, size[1]))
     tryon_result = result.crop((width, 0, width * 2, size[1]))
-    
+    current_time = time.strftime("%Y%m%d-%H%M%S")
+    inpaint_img = np.array(image) * (1 - np.array(mask)[:, :, None] / 255)
+    inpaint_pil = Image.fromarray(inpaint_img.astype(np.uint8))
+    # Concatenate images horizontally
+    total_width = size[0] * 4  # 4 images side by side
+    combined_image = Image.new('RGB', (total_width, size[1]))
+    # Paste images horizontally in order: image, garment, inpaint_pil, tryon_result
+    combined_image.paste(image, (0, 0))
+    combined_image.paste(garment, (size[0], 0))
+    combined_image.paste(inpaint_pil, (size[0] * 2, 0))
+    combined_image.paste(tryon_result, (size[0] * 3, 0))
+    combined_image.save(f"results/{current_time}_flux_inpaint_combined.png")
     return garment_result, tryon_result
 
 def main():

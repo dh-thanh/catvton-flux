@@ -1,10 +1,12 @@
-export MODEL_NAME="black-forest-labs/FLUX.1-dev"
+export MODEL_NAME="/SSD1/workspace/Tryonic-AI/huggingface_models/FLUX.1-dev"
 export INSTANCE_DIR="dog"
-export OUTPUT_DIR="trained-flux-inpaint"
+export OUTPUT_DIR="trained-flux-inpaint-rec"
+export CUDA_LAUNCH_BLOCKING=1
+export CUDA_VISIBLE_DEVICES=0
 
 accelerate launch --config_file accelerate_config.yaml train_flux_inpaint.py \
   --pretrained_model_name_or_path=$MODEL_NAME  \
-  --pretrained_inpaint_model_name_or_path="xiaozaa/flux1-fill-dev-diffusers" \
+  --pretrained_inpaint_model_name_or_path="/SSD1/workspace/Tryonic-AI/huggingface_models/flux1-fill-dev-diffusers" \
   --instance_data_dir=$INSTANCE_DIR \
   --output_dir=$OUTPUT_DIR \
   --mixed_precision="bf16" \
@@ -20,10 +22,10 @@ accelerate launch --config_file accelerate_config.yaml train_flux_inpaint.py \
   --validation_epochs=2500 \
   --validation_steps=500 \
   --seed="42" \
-  --dataroot="../data/VITON-HD"  \                  # Adjust the path to your dataset
-  --train_data_list="train_pairs.txt"  \            # Adjust the txt file to your train data list
-  --train_verification_list="subtrain_1.txt"  \     # Adjust the txt file to your train verification list
-  --validation_data_list="subtest_1.txt"  \         # Adjust the txt file to your validation data list
+  --dataroot="/SSD1/workspace/Tryonic-AI/datasets/zalando-hd-resized/" \
+  --train_data_list="VITONHD_train_paired.txt"  \
+  --train_verification_list="validation_paired_50.txt"  \
+  --validation_data_list="test_paired_50.txt"  \
   --height=768 \
   --width=576 \
   --max_sequence_length=512  \

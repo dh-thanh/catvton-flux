@@ -1,34 +1,92 @@
-import spaces
+# import spaces
+import os
+os.environ["CUDA_VISIBLE_DEVICES"] = "1"
 
 import gradio as gr
 from tryon_inference import run_inference
-import os
 import numpy as np
 from PIL import Image
 import tempfile
 import torch
 from diffusers import FluxTransformer2DModel, FluxFillPipeline
-import subprocess
+from diffusers.image_processor import VaeImageProcessor
 
+import subprocess
+from model.cloth_masker import AutoMasker
+import torch.nn as nn
+import os
+from mask_utils.utils import generate_mask
+def count_parameters(model: nn.Module, human_readable=True):
+    """
+    Count total and trainable parameters of a PyTorch model.
+    
+    Args:
+        model (nn.Module): PyTorch model instance.
+        human_readable (bool): If True, returns counts in billions (B), millions (M).
+    
+    Returns:
+        dict: { "total": ..., "trainable": ..., "frozen": ... }
+    """
+    total_params = sum(p.numel() for p in model.parameters())
+    trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    frozen_params = total_params - trainable_params
+
+    if human_readable:
+        def fmt(n):
+            if n >= 1e9:
+                return f"{n/1e9:.2f}B"
+            elif n >= 1e6:
+                return f"{n/1e6:.2f}M"
+            elif n >= 1e3:
+                return f"{n/1e3:.2f}K"
+            return str(n)
+        return {
+            "total": fmt(total_params),
+            "trainable": fmt(trainable_params),
+            "frozen": fmt(frozen_params)
+        }
+    else:
+        return {
+            "total": total_params,
+            "trainable": trainable_params,
+            "frozen": frozen_params
+        }
 subprocess.run("rm -rf /data-nvme/zerogpu-offload/*", env={}, shell=True)
 dtype = torch.bfloat16
 device = "cuda" if torch.cuda.is_available() else "cpu"
 
 print('Loading diffusion model ...')
 transformer = FluxTransformer2DModel.from_pretrained(
-    "xiaozaa/catvton-flux-alpha", 
+    # "/SSD1/workspace/Tryonic-AI/huggingface_models/catvton-flux-beta",
+    # "/SSD1/workspace/Tryonic-AI/huggingface_models/catvton-flux-alpha",
+    # "trained-flux-inpaint/checkpoint-4000/transformer",
+    # "/SSD1/workspace/Tryonic-AI/huggingface_models/flux1-fill-dev-diffusers",
+    "trained-flux-inpaint-rec/checkpoint-3000/transformer",
     torch_dtype=dtype
 )
 pipe = FluxFillPipeline.from_pretrained(
-    "black-forest-labs/FLUX.1-dev",
+    "/SSD1/workspace/Tryonic-AI/huggingface_models/FLUX.1-dev",
     transformer=transformer,
     torch_dtype=dtype
 ).to(device)
 print('Loading Finished!')
 
-@spaces.GPU(duration=120)
+repo_path = "/SSD1/workspace/Tryonic-AI/huggingface_models/CatVTON/"
+automasker = AutoMasker(
+    densepose_ckpt=os.path.join(repo_path, "DensePose"),
+    schp_ckpt=os.path.join(repo_path, "SCHP"),
+    device='cuda'
+)
+mask_processor = VaeImageProcessor(
+    vae_scale_factor=8, 
+    do_normalize=False, 
+    do_binarize=True, 
+    do_convert_grayscale=True
+)
+# @spaces.GPU(duration=120)
 def gradio_inference(
-    image_data, 
+    image_data,
+    cloth_type, 
     garment, 
     num_steps=50, 
     guidance_scale=30.0, 
@@ -44,8 +102,8 @@ def gradio_inference(
     # Check if mask is empty (all black)
     mask = image_data["layers"][0]
     mask_array = np.array(mask)
-    if np.all(mask_array < 10):
-        raise gr.Error("The mask is empty! Please draw over the clothing area you want to replace.")
+    # if np.all(mask_array < 10):
+    #     raise gr.Error("The mask is empty! Please draw over the clothing area you want to replace.")
 
     # Use temporary directory
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -67,13 +125,24 @@ def gradio_inference(
         image.save(temp_image)
         mask.save(temp_mask)
         garment.save(temp_garment)
-        
+        person_image = Image.open(temp_image).convert("RGB")
+        if mask is None or np.all(np.array(mask) < 10):
+            # mask = automasker(
+            #     person_image.resize((768, 1024)),
+            #     cloth_type
+            # )['mask']
+            # mask = mask_processor.blur(mask, blur_factor=9)
+            offset_bottom = 60
+            mask = generate_mask(person_image, cloth_type.capitalize()+"-body", 0, offset_bottom, 0, 0)
+        mask.save('temp_mask.png')
+
         try:
             # Run inference
             _, tryon_result = run_inference(
                 pipe=pipe,
                 image_path=temp_image,
-                mask_path=temp_mask,
+                # mask_path=temp_mask,
+                mask_path=mask,
                 garment_path=temp_garment,
                 num_steps=num_steps,
                 guidance_scale=guidance_scale,
@@ -122,6 +191,13 @@ with gr.Blocks() as demo:
                     inputs=[image_input],
                     label="Person Images",
                 )
+            with gr.Column():
+                cloth_type = gr.Radio(
+                        label="Try-On Cloth Type",
+                        choices=["upper", "lower", "overall"],
+                        value="upper",
+                    )
+
             with gr.Column():
                 garment_input = gr.Image(label="Garment Image", type="pil", height=600, width=300)
                 gr.Examples(
@@ -194,6 +270,7 @@ with gr.Blocks() as demo:
         fn=gradio_inference,
         inputs=[
             image_input,
+            cloth_type,
             garment_input,
             num_steps,
             guidance_scale,
@@ -202,8 +279,8 @@ with gr.Blocks() as demo:
             height
         ],
         outputs=[tryon_output],
-        api_name="try-on"
+        # api_name="try-on"
     )
 
 
-demo.launch()
+demo.launch(server_port=7860, share=True)
