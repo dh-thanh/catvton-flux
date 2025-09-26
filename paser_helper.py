@@ -486,7 +486,13 @@ def parse_args(input_args=None):
     parser.add_argument(
         "--train_lora", action='store_true', help="Train LoRA"
     )
-    
+    parser.add_argument(
+        "--dataset",
+        type=str,
+        default="viton",
+        choices=["viton", "dresscode"],
+        help="Dataset to use for training (viton or dresscode)",
+    )
     if input_args is not None:
         args = parser.parse_args(input_args)
     else:

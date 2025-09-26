@@ -132,7 +132,7 @@ def gradio_inference(
             #     cloth_type
             # )['mask']
             # mask = mask_processor.blur(mask, blur_factor=9)
-            offset_bottom = 60
+            offset_bottom = 0
             mask = generate_mask(person_image, cloth_type.capitalize()+"-body", 0, offset_bottom, 0, 0)
         mask.save('temp_mask.png')
 

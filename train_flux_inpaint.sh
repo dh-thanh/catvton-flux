@@ -32,4 +32,5 @@ accelerate launch --config_file accelerate_config.yaml train_flux_inpaint.py \
   --checkpointing_steps=1000  \
   --report_to="wandb" \
   --train_base_model \
+  --dataset="viton" \
   # --resume_from_checkpoint="latest"  \

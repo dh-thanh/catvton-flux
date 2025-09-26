@@ -168,7 +168,7 @@ class VitonHDTestDataset(data.Dataset):
 
 if __name__ == "__main__":
     train_dataset = VitonHDTestDataset(
-        dataroot_path="/workspace/Try-on-Product/datasets/zalando-hd-resized/",
+        dataroot_path="/SSD1/workspace/Tryonic-AI/datasets/zalando-hd-resized/",
         phase="train",
         order="paired",
         size=(768, 576),
@@ -181,4 +181,8 @@ if __name__ == "__main__":
         batch_size=1,
     )
     for step, batch in enumerate(train_dataloader):
+        cloth = batch['cloth_pure']
+        im = batch['image']
+        m = batch['im_mask']
+        inpaint_mask = batch['inpaint_mask']
         print(batch["im_name"])

@@ -43,6 +43,7 @@ from torchvision.transforms.functional import crop
 from tqdm.auto import tqdm
 from transformers import CLIPTextModelWithProjection, CLIPTokenizer, PretrainedConfig, T5EncoderModel, T5TokenizerFast
 from image_datasets.cp_dataset import VitonHDTestDataset
+from image_datasets.dresscode import DressCodeDataset
 from paser_helper import parse_args
 from src.flux.train_utils import  prepare_fill_with_mask, prepare_latents, encode_images_to_latents
 from diffusers import FluxTransformer2DModel, FluxFillPipeline
@@ -237,8 +238,8 @@ def log_validation(
         src_images.extend(src_img_np[None,...])
         pred_images.extend(pred_img_test[None,...])
         inpaint_images.extend(inpaint_img[None,...])
-        if i >= 20:
-            break
+        # if i >= 30:
+        #     break
 
     for tracker in accelerator.trackers:
         phase_name = tag
@@ -436,6 +437,26 @@ def encode_prompt(
 
     return prompt_embeds, pooled_prompt_embeds, text_ids
 
+def get_dataset(args, phase, data_list=None):
+    """Helper function to create dataset based on args.dataset"""
+    if args.dataset.lower() == "viton":
+        return VitonHDTestDataset(
+            dataroot_path=args.dataroot,
+            phase=phase,
+            order="paired",
+            size=(args.height, args.width),
+            data_list=data_list,
+        )
+    elif args.dataset.lower() == "dresscode":
+        return DressCodeDataset(
+            args=args,
+            dataroot_path=args.dataroot,
+            phase=phase,
+            order="paired",
+            size=(args.height, args.width),
+        )
+    else:
+        raise ValueError(f"Unknown dataset: {args.dataset}. Choose either 'viton' or 'dresscode'")
 
 def main(args):
     if args.report_to == "wandb" and args.hub_token is not None:
@@ -796,33 +817,36 @@ def main(args):
         )
 
     # Dataset and DataLoaders creation:
-    train_dataset = VitonHDTestDataset(
-        dataroot_path=args.dataroot,
-        phase="train",
-        order="paired",
-        size=(args.height, args.width),
-        data_list=args.train_data_list,
-    )
+    # train_dataset = VitonHDTestDataset(
+    #     dataroot_path=args.dataroot,
+    #     phase="train",
+    #     order="paired",
+    #     size=(args.height, args.width),
+    #     data_list=args.train_data_list,
+    # )
     
-    train_verification_dataset = VitonHDTestDataset(
-        dataroot_path=args.dataroot,
-        phase="validation",
-        order="paired",
-        size=(args.height, args.width),
-        data_list=args.train_verification_list,
-    )
+    # train_verification_dataset = VitonHDTestDataset(
+    #     dataroot_path=args.dataroot,
+    #     phase="validation",
+    #     order="paired",
+    #     size=(args.height, args.width),
+    #     data_list=args.train_verification_list,
+    # )
     
-    validation_dataset = VitonHDTestDataset(
-        dataroot_path=args.dataroot,
-        phase="test",
-        order="paired",
-        size=(args.height, args.width),
-        data_list=args.validation_data_list,
-    )
+    # validation_dataset = VitonHDTestDataset(
+    #     dataroot_path=args.dataroot,
+    #     phase="test",
+    #     order="paired",
+    #     size=(args.height, args.width),
+    #     data_list=args.validation_data_list,
+    # )
+    train_dataset = get_dataset(args, phase="train", data_list=args.train_data_list)
+    train_verification_dataset = get_dataset(args, phase="test", data_list=args.train_verification_list)
+    validation_dataset = get_dataset(args, phase="test", data_list=args.validation_data_list)
 
     train_dataloader = torch.utils.data.DataLoader(
         train_dataset,
-        shuffle=False,
+        shuffle=True,
         batch_size=args.train_batch_size,
     )
     
@@ -1179,14 +1203,14 @@ def main(args):
                         epoch=epoch,
                     )
                     
-                    log_validation(
-                        pipeline=pipeline,
-                        args=args,
-                        accelerator=accelerator,
-                        dataloader=validation_dataloader,
-                        tag="validation",
-                        epoch=epoch,
-                    )
+                    # log_validation(
+                    #     pipeline=pipeline,
+                    #     args=args,
+                    #     accelerator=accelerator,
+                    #     dataloader=validation_dataloader,
+                    #     tag="validation",
+                    #     epoch=epoch,
+                    # )
 
             if global_step >= args.max_train_steps:
                 break
