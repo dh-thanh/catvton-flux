@@ -1,6 +1,6 @@
 # import spaces
-import os
-os.environ["CUDA_VISIBLE_DEVICES"] = "1"
+# import os
+# os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 
 import gradio as gr
 from tryon_inference import run_inference
@@ -61,7 +61,11 @@ transformer = FluxTransformer2DModel.from_pretrained(
     # "/SSD1/workspace/Tryonic-AI/huggingface_models/catvton-flux-alpha",
     # "trained-flux-inpaint/checkpoint-4000/transformer",
     # "/SSD1/workspace/Tryonic-AI/huggingface_models/flux1-fill-dev-diffusers",
-    "trained-flux-inpaint-rec/checkpoint-3000/transformer",
+    # "trained-flux-inpaint-rec/checkpoint-3000/transformer",
+    # "trained-flux-inpaint-rec-dc/checkpoint-36000/transformer",
+    # "trained-flux-inpaint-rec-dc/checkpoint-20000/transformer",
+    # "trained-flux-inpaint-rec-dc-lower/checkpoint-4000/transformer",
+    "trained-flux-inpaint-rec-dc-lower-no-ignore-upper/checkpoint-4000/transformer",
     torch_dtype=dtype
 )
 pipe = FluxFillPipeline.from_pretrained(
@@ -133,7 +137,7 @@ def gradio_inference(
             # )['mask']
             # mask = mask_processor.blur(mask, blur_factor=9)
             offset_bottom = 0
-            mask = generate_mask(person_image, cloth_type.capitalize()+"-body", 0, offset_bottom, 0, 0)
+            mask = generate_mask(person_image, cloth_type, 0, offset_bottom, 0, 0)
         mask.save('temp_mask.png')
 
         try:
@@ -194,7 +198,7 @@ with gr.Blocks() as demo:
             with gr.Column():
                 cloth_type = gr.Radio(
                         label="Try-On Cloth Type",
-                        choices=["upper", "lower", "overall"],
+                        choices=["Upper-body", "Lower-body", "Dresses"],
                         value="upper",
                     )
 

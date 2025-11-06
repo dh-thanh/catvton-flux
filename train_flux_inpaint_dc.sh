@@ -1,6 +1,6 @@
 export MODEL_NAME="/SSD1/workspace/Tryonic-AI/huggingface_models/FLUX.1-dev"
 export INSTANCE_DIR="dog"
-export OUTPUT_DIR="trained-flux-inpaint-rec-dc"
+export OUTPUT_DIR="trained-flux-inpaint-rec-dc-lower-no-ignore-upper"
 export CUDA_LAUNCH_BLOCKING=1
 export CUDA_VISIBLE_DEVICES=0
 

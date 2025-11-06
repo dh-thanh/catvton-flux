@@ -16,7 +16,7 @@ def remove_small(binary_mask, min_area=10000):
     return binary_mask
 
 
-def get_img_agnostic_upper_rectangle(im_parse, pose_data, offset_top, offset_bottom, offset_left, offset_right):
+def get_img_agnostic_upper_rectangle(im_parse, pose_data, offset_top, offset_bottom, offset_left, offset_right, hw_ratio):
     foot = pose_data[18:24]
 
     faces = pose_data[24:92]
@@ -132,6 +132,9 @@ def get_img_agnostic_upper_rectangle(im_parse, pose_data, offset_top, offset_bot
         x1 = min(x1, _x1)
         x2 = max(x2, _x2)
         y1 = min(y1, _y1)
+        if hw_ratio is not None:
+            y2_ratio = (x2-x1)*hw_ratio+y1
+            y2 = max(y2, int(y2_ratio))
         if y2>_y2:
             pad_y2 = 0
         # y2 = max(y2, _y2)
@@ -158,7 +161,7 @@ def get_img_agnostic_upper_rectangle(im_parse, pose_data, offset_top, offset_bot
 
 
 def get_img_agnostic_lower_rectangle(im_parse, pose_data, offset_top, offset_bottom, offset_left, offset_right):
-    foot1 = pose_data[18:21] # right
+    foot1 = pose_data[18:21] # right    foot1 = pose_data[18:21] # right
     foot2 = pose_data[21:24] # left
 
     faces = pose_data[24:92]
@@ -181,12 +184,11 @@ def get_img_agnostic_lower_rectangle(im_parse, pose_data, offset_top, offset_bot
                     (parse_array == 1).astype(np.float32) + (parse_array == 11).astype(np.float32))
     parse_shoes = ((parse_array == 9).astype(np.float32) + (parse_array == 10).astype(np.float32))
     parse_fixed = (parse_array == 16).astype(np.float32)
-    left_leg = ((parse_array == 9).astype(np.float32) + (parse_array == 12).astype(np.float32))
-    right_leg = ((parse_array == 10).astype(np.float32) + (parse_array == 13).astype(np.float32))
+
 
     agnostic = Image.new(mode='L',size=(parse_array.shape[1], parse_array.shape[0]), color=0)
     img_black = Image.new(mode='L',size=(im_parse.shape[1], im_parse.shape[0]),color=0)
-    img_white = Image.new(mode='L',size=(im_parse.shape[1], im_parse.shape[0]),color=255)
+
     gray_img = Image.new('L', size=(im_parse.shape[1], im_parse.shape[0]), color=128)
     agnostic_draw = ImageDraw.Draw(agnostic)
 
@@ -247,35 +249,42 @@ def get_img_agnostic_lower_rectangle(im_parse, pose_data, offset_top, offset_bot
 
     pad_y1 = 5 if cloth_exist else 50
     pad_y2 = 10
-    # pad_y2 = 0
+    # pad_y2 = 0 
     pad_x1 = pad_x2 = 30
-    
+
     # remove fail shoes
     left_ankle = pose_data[13]
     right_ankle = pose_data[10]
     shoe_mask = (parse_array == 9).astype(np.float32) + \
                         (parse_array == 10).astype(np.float32) 
+    # Erode upper part
+    # Create erosion mask for upper part of shoes
+    # import pdb; pdb.set_trace()
+    kernel_size = 20
+    kernel = np.ones((kernel_size, kernel_size), np.uint8)
+    shoes_eroded = cv2.erode(shoe_mask.astype(np.uint8), kernel, cv2.BORDER_REFLECT)
+    shoe_mask = shoes_eroded
+
     y_ankle = int((left_ankle[1] + right_ankle[1]) / 2)
     fail_shoe = np.zeros_like(shoe_mask)
     y_coords, x_coords = np.where(shoe_mask > 0)
-    fail_points = y_coords < y_ankle + 15
+    fail_points = y_coords < y_ankle + 10
     fail_shoe[y_coords[fail_points], x_coords[fail_points]] = 1
 
     agnostic_draw.rectangle((max(0, x1-pad_x1+offset_left), max(0, y1-pad_y1+offset_top), min(x2+pad_x2+offset_right, parse_array.shape[1]), min(y2+pad_y2+offset_bottom, parse_array.shape[0])), 'gray', 'gray')
     agnostic.paste(img_black, None, Image.fromarray(np.uint8(parse_head * 255), 'L'))
     agnostic.paste(img_black, None, Image.fromarray(np.uint8(parse_fixed * 255), 'L'))
     # ignore upper cloth and shoes
-    dilate_parse_upper = cv2.erode(parse_upper, np.ones((10, 10), np.uint8), cv2.BORDER_REFLECT)
-    agnostic.paste(img_black, None, Image.fromarray(np.uint8(dilate_parse_upper * 255), 'L'))
-
+    # agnostic.paste(img_black, None, Image.fromarray(np.uint8(parse_upper * 255), 'L'))
+    # agnostic.paste(img_black, None, Image.fromarray(np.uint8(parse_shoes * 255), 'L'))
+    # agnostic.paste(img_black, None, Image.fromarray(np.uint8(shoe_mask * 255), 'L'))
+    # ignore fail shoes
+    # agnostic.paste(gray_img, None, Image.fromarray(np.uint8(fail_shoe * 255), 'L'))
+    # adjust shoe mask
     parse_lower_mask = parse_lower.copy()/255
     parse_lower_dilated = cv2.dilate(parse_lower_mask, np.ones((20, 20), np.uint8), cv2.BORDER_REFLECT)
     parse_shoes_removed = ((parse_shoes - parse_lower_dilated) > 0).astype(np.uint8)
-    # agnostic.paste(img_black, None, Image.fromarray(np.uint8(parse_shoes * 255), 'L'))
-    agnostic.paste(img_black, None, Image.fromarray(np.uint8(parse_shoes_removed * 255), 'L'))
-
-    # agnostic.paste(gray_img, None, Image.fromarray(np.uint8(fail_shoe * 255), 'L'))
-
+    # agnostic.paste(img_black, None, Image.fromarray(np.uint8(parse_shoes_removed * 255), 'L'))
     mask_gray = agnostic.copy()
     mask = agnostic.point(lambda p: p == 128 and 255)
     return mask, mask_gray, shoe_mask
@@ -407,12 +416,12 @@ def get_img_agnostic_dresses_rectangle(im_parse, pose_data, offset_top, offset_b
     return mask, mask_gray, None
 
 def get_mask_location(category, model_parse, pose_data, width,height, \
-                        offset_top, offset_bottom, offset_left, offset_right):
+                        offset_top, offset_bottom, offset_left, offset_right, hw_ratio=None):
     im_parse = model_parse.resize((width, height), Image.NEAREST)
     parse_array = np.array(im_parse)
 
     if category== "Upper-body":
-        mask, mask_gray, shoe_mask = get_img_agnostic_upper_rectangle(parse_array, pose_data, offset_top, offset_bottom, offset_left, offset_right)
+        mask, mask_gray, shoe_mask = get_img_agnostic_upper_rectangle(parse_array, pose_data, offset_top, offset_bottom, offset_left, offset_right, hw_ratio=hw_ratio)
         return mask, mask_gray, shoe_mask
     elif category=="Dresses":
         mask, mask_gray, shoe_mask = get_img_agnostic_dresses_rectangle(parse_array, pose_data, offset_top, offset_bottom, offset_left, offset_right)

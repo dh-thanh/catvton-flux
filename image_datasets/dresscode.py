@@ -104,13 +104,18 @@ class DressCodeDataset(data.Dataset):
         im = self.transform(im)   # [-1,1]
 
         # Mask
-        mask = Image.open(os.path.join(dataroot, 'rectangle-agnostic-mask', im_name.replace('.jpg', '_mask.png')))
+        mask = Image.open(os.path.join(dataroot, 'rectangle-agnostic-mask-no-ignore', im_name.replace('.jpg', '_mask.png')))
         mask = mask.resize((self.width, self.height))
         mask = transforms.ToTensor()(mask)  # [0,1]
         mask = mask[:1]  # [0,1]
         mask = 1-mask
         im_mask = im * mask
 
+        # Denpose 
+        densepose_name = im_name
+        densepose_map = Image.open(os.path.join(dataroot, 'image-densepose', densepose_name))
+        densepose_map = densepose_map.resize((self.width, self.height))
+        densepose_tensor = self.transform(densepose_map)  # [-1,1]
         result = {
             "cloth_pure": cloth
         }
@@ -125,6 +130,11 @@ class DressCodeDataset(data.Dataset):
         garment_mask = torch.zeros_like(1-mask)  # Create mask of same size as original
         extended_mask = torch.cat([garment_mask, 1-mask], dim=2)  # Concatenate masks
         result["inpaint_mask"] = extended_mask
+
+        # Concat densepose
+        # extented_densepose = torch.cat([garment_mask.repeat(3,1,1), densepose_tensor], dim=2)  # Concatenate denpose tensor with black mask
+        extented_densepose = torch.cat([cloth, densepose_tensor], dim=2)
+        result["densepose"] = extented_densepose
         # Skeleton
         # skeleton = Image.open(os.path.join(dataroot, 'skeletons', im_name.replace("_0", "_5")))
         # skeleton = skeleton.resize((self.width, self.height))

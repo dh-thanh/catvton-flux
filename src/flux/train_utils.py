@@ -80,6 +80,7 @@ def prepare_fill_with_mask(
         vae_scale_factor,
         image,
         mask,
+        densepose_image,
         width,
         height,
         batch_size,
@@ -105,6 +106,7 @@ def prepare_fill_with_mask(
     image = image.repeat_interleave(repeat_by, dim=0)
     image = image.to(device=device, dtype=dtype)
 
+    densepose_image = densepose_image.repeat_interleave(repeat_by, dim=0)
     # Prepare mask with specific processing
     if isinstance(mask, torch.Tensor):
         pass
@@ -125,6 +127,12 @@ def prepare_fill_with_mask(
     ) * vae.config.scaling_factor
     image_latents = image_latents.to(dtype)
 
+    # Encode densepose
+    densepose_img_latents = vae.encode(densepose_image.to(vae.dtype)).latent_dist.sample()
+    densepose_img_latents = (
+        densepose_img_latents - vae.config.shift_factor
+    ) * vae.config.scaling_factor
+    densepose_img_latents = densepose_img_latents.to(dtype)
     # Process mask following the example's specific rearrangement
     mask = mask[:, 0, :, :] if mask.shape[1] > 1 else mask[:, 0, :, :]
     mask = mask.to(torch.bfloat16)
@@ -152,8 +160,14 @@ def prepare_fill_with_mask(
         ph=2,
         pw=2
     )
-
+    densepose_img_latents = rearrange(
+        densepose_img_latents,
+        "b c (h ph) (w pw) -> b (h w) (c ph pw)",
+        ph=2,
+        pw=2
+    )
     # Combine image and mask
+    # image_cond = torch.cat([image_latents,densepose_img_latents, mask], dim=-1)
     image_cond = torch.cat([image_latents, mask], dim=-1)
 
     return image_cond, height, width

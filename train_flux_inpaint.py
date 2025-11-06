@@ -46,7 +46,9 @@ from image_datasets.cp_dataset import VitonHDTestDataset
 from image_datasets.dresscode import DressCodeDataset
 from paser_helper import parse_args
 from src.flux.train_utils import  prepare_fill_with_mask, prepare_latents, encode_images_to_latents
+# from diffusers import FluxTransformer2DModel, FluxFillPipeline
 from diffusers import FluxTransformer2DModel, FluxFillPipeline
+# from src.flux.pipeline_flux import FluxFillPipeline
 # from src.flux.pipeline_flux_inpaint import FluxInpaintingPipeline
 from diffusers.image_processor import VaeImageProcessor
 from deepspeed.runtime.engine import DeepSpeedEngine
@@ -201,8 +203,7 @@ def log_validation(
         ] * len(batch['image'])
         control_image = batch['image'] 
         control_mask = batch['inpaint_mask']
-        
-    
+        densepose_image = batch['densepose']
         height = args.height
         width = args.width*2
         
@@ -212,6 +213,7 @@ def log_validation(
             width=width,
             image=control_image[0],
             mask_image=control_mask[0],
+            # densepose_image=densepose_image,
             num_inference_steps=28,
             generator=generator,
             max_sequence_length=512,
@@ -453,6 +455,7 @@ def get_dataset(args, phase, data_list=None):
             dataroot_path=args.dataroot,
             phase=phase,
             order="paired",
+            category=['lower_body'],
             size=(args.height, args.width),
         )
     else:
@@ -566,9 +569,9 @@ def main(args):
     transformer = FluxTransformer2DModel.from_pretrained(
         args.pretrained_inpaint_model_name_or_path, revision=args.revision, variant=args.variant
     )
-    
+    # transformer.x_embedder = torch.nn.Linear(448, 3072)
 
-
+    # transformer.x_embedder.requires_grad_(True)
     transformer.requires_grad_(False)
     vae.requires_grad_(False)
     text_encoder_one.requires_grad_(False)
@@ -1015,6 +1018,7 @@ def main(args):
                 control_mask = batch["inpaint_mask"].to(dtype=vae.dtype)
                 control_image = batch["im_mask"].to(dtype=vae.dtype)
                 garment_image = batch["cloth_pure"]
+                densepose_image = batch["densepose"].to(dtype=vae.dtype)
                 # garment_image_0_1 = (batch["cloth_pure"] + 1.0) / 2
                 garment_image = garment_image.to(dtype=vae.dtype)
                 
@@ -1033,6 +1037,7 @@ def main(args):
                     vae_scale_factor=vae_scale_factor,
                     image=control_image,
                     mask=control_mask,
+                    densepose_image = densepose_image,
                     width=args.width*2,
                     height=args.height,
                     batch_size=batch_size,
