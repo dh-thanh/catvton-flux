@@ -47,8 +47,9 @@ from image_datasets.dresscode import DressCodeDataset
 from paser_helper import parse_args
 from src.flux.train_utils import  prepare_fill_with_mask, prepare_latents, encode_images_to_latents
 # from diffusers import FluxTransformer2DModel, FluxFillPipeline
-from diffusers import FluxTransformer2DModel, FluxFillPipeline
-# from src.flux.pipeline_flux import FluxFillPipeline
+# from diffusers import FluxFillPipeline
+from src.transformers.transformer_flux import FluxTransformer2DModel
+from src.flux.pipeline_flux import FluxFillPipeline
 # from src.flux.pipeline_flux_inpaint import FluxInpaintingPipeline
 from diffusers.image_processor import VaeImageProcessor
 from deepspeed.runtime.engine import DeepSpeedEngine
@@ -206,8 +207,14 @@ def log_validation(
         densepose_image = batch['densepose']
         height = args.height
         width = args.width*2
-        
+        # todo: get from batch
+        # task_ids = torch.tensor([0], device=accelerator.device).expand(1)  # 0 for try-on, 1 for inpaint
+        # category_ids = torch.tensor([0], device=accelerator.device).expand(1)  # 0 for upper_body etc
+        task_ids = batch["task"].to(device=accelerator.device)
+        category_ids = batch["category"].to(device=accelerator.device)
         result = pipeline(
+            task_ids=task_ids,
+            category_ids=category_ids,
             prompt=prompt,
             height=height,
             width=width,
@@ -460,7 +467,18 @@ def get_dataset(args, phase, data_list=None):
         )
     else:
         raise ValueError(f"Unknown dataset: {args.dataset}. Choose either 'viton' or 'dresscode'")
-
+class LearnableTokens(torch.nn.Module):
+    def __init__(self, num_tasks, num_categories, hidden_dim):
+        super().__init__()
+        self.task_embeddings = torch.nn.Embedding(num_tasks, hidden_dim)
+        self.category_embeddings = torch.nn.Embedding(num_categories, hidden_dim)
+        
+    def forward(self, task_ids, category_ids, is_training=False):
+        # Disable gradients during inference
+        with torch.set_grad_enabled(is_training):
+            task_tokens = self.task_embeddings(task_ids)
+            category_tokens = self.category_embeddings(category_ids)
+        return task_tokens, category_tokens
 def main(args):
     if args.report_to == "wandb" and args.hub_token is not None:
         raise ValueError(
@@ -570,7 +588,12 @@ def main(args):
         args.pretrained_inpaint_model_name_or_path, revision=args.revision, variant=args.variant
     )
     # transformer.x_embedder = torch.nn.Linear(448, 3072)
-
+    # Define learnable token
+    num_tasks = 2
+    num_categories = 3
+    hidden_dim = 384
+    learnable_tokens = LearnableTokens(num_tasks, num_categories, hidden_dim).to(accelerator.device)
+    transformer.learnable_tokens = learnable_tokens  # attach to transformer for saving later
     # transformer.x_embedder.requires_grad_(True)
     transformer.requires_grad_(False)
     vae.requires_grad_(False)
@@ -643,7 +666,8 @@ def main(args):
                 if ("attn" in name):
                     param.requires_grad = True
                     print(f"Enabling gradients for: {name}")
-        
+        # require gradients for learnable tokens
+        transformer.learnable_tokens.requires_grad_(True)
     else:
         transformer.requires_grad_(False)   
 
@@ -699,6 +723,12 @@ def main(args):
                     model = model.module
                 if isinstance(unwrap_model(model), FluxTransformer2DModel):
                     unwrap_model(model).save_pretrained(os.path.join(output_dir, "transformer"))
+                    # Save learnable tokens
+                    if hasattr(model, 'learnable_tokens'):
+                        torch.save(
+                            model.learnable_tokens.state_dict(),
+                            os.path.join(output_dir, "learnable_tokens.bin")
+                        )
                 elif isinstance(unwrap_model(model), (CLIPTextModelWithProjection, T5EncoderModel)):
                     if isinstance(unwrap_model(model), CLIPTextModelWithProjection):
                         unwrap_model(model).save_pretrained(os.path.join(output_dir, "text_encoder"))
@@ -724,6 +754,17 @@ def main(args):
                 model.register_to_config(**load_model.config)
 
                 model.load_state_dict(load_model.state_dict())
+                # Load learnable tokens if they exist
+                tokens_path = os.path.join(input_dir, "learnable_tokens.bin")
+                if os.path.exists(tokens_path):
+                    model.learnable_tokens = LearnableTokens(
+                        num_tasks=2, 
+                        num_categories=3, 
+                        hidden_dim=model.config.hidden_size
+                    ).to(model.device)
+                    model.learnable_tokens.load_state_dict(
+                        torch.load(tokens_path)
+                    )
             elif isinstance(unwrap_model(model), (CLIPTextModelWithProjection, T5EncoderModel)):
                 try:
                     load_model = CLIPTextModelWithProjection.from_pretrained(input_dir, subfolder="text_encoder")
@@ -1091,7 +1132,6 @@ def main(args):
                     height=model_input.shape[2],
                     width=model_input.shape[3],
                 )
-                
                 # handle guidance
                 # guidance = torch.tensor([args.guidance_scale], device=accelerator.device)
                 guidance = torch.full([1], args.guidance_scale, device=accelerator.device)
@@ -1101,7 +1141,20 @@ def main(args):
                 
                 if inpaint_cond is not None:
                     packed_noisy_model_input = torch.cat([packed_noisy_model_input, inpaint_cond], dim=-1)
-                
+
+                # todo: get task_ids and category_ids from the dataset
+                # task_ids = torch.tensor([0], device=accelerator.device).expand(batch_size)  # 0 for try-on, 1 for inpaint
+                # category_ids = torch.tensor([0], device=accelerator.device).expand(batch_size)  # 0 for upper_body etc.
+                task_ids = batch["task"].to(device=accelerator.device)
+                category_ids = batch["category"].to(device=accelerator.device)
+                task_tokens, category_tokens = learnable_tokens(task_ids, category_ids, is_training=True)
+
+                # Add the tokens to the model input
+                packed_noisy_model_input = torch.cat([
+                    packed_noisy_model_input,
+                    task_tokens.unsqueeze(1),
+                    category_tokens.unsqueeze(1)
+                ], dim=1)
                 # print("guidance", guidance, "pooled_prompt_embeds.shape", pooled_prompt_embeds.shape, "prompt_embeds.shape", prompt_embeds.shape)
                 
                 # Predict the noise residual

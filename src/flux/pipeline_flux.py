@@ -22,7 +22,8 @@ from transformers import CLIPTextModel, CLIPTokenizer, T5EncoderModel, T5Tokeniz
 from diffusers.image_processor import VaeImageProcessor
 from diffusers.loaders import FluxLoraLoaderMixin, FromSingleFileMixin, TextualInversionLoaderMixin
 from diffusers.models.autoencoders import AutoencoderKL
-from diffusers.models.transformers import FluxTransformer2DModel
+# from diffusers.models.transformers import FluxTransformer2DModel
+from src.transformers.transformer_flux import FluxTransformer2DModel
 from diffusers.schedulers import FlowMatchEulerDiscreteScheduler
 from diffusers.utils import (
     USE_PEFT_BACKEND,
@@ -364,13 +365,13 @@ class FluxFillPipeline(
         masked_image_latents = (masked_image_latents - self.vae.config.shift_factor) * self.vae.config.scaling_factor
         masked_image_latents = masked_image_latents.to(device=device, dtype=dtype)
         # encode densepose image
-        if densepose_image.shape[1] == num_channels_latents:
-            densepose_image_latents = densepose_image
-        else:
-            densepose_image = densepose_image.to(dtype=dtype,device=device)
-            densepose_image_latents = retrieve_latents(self.vae.encode(densepose_image), generator=generator)
-        densepose_image_latents = (densepose_image_latents - self.vae.config.shift_factor) * self.vae.config.scaling_factor
-        densepose_image_latents = densepose_image_latents.to(device=device, dtype=dtype)
+        # if densepose_image.shape[1] == num_channels_latents:
+        #     densepose_image_latents = densepose_image
+        # else:
+        #     densepose_image = densepose_image.to(dtype=dtype,device=device)
+        #     densepose_image_latents = retrieve_latents(self.vae.encode(densepose_image), generator=generator)
+        # densepose_image_latents = (densepose_image_latents - self.vae.config.shift_factor) * self.vae.config.scaling_factor
+        # densepose_image_latents = densepose_image_latents.to(device=device, dtype=dtype)
 
         # 3. duplicate mask and masked_image_latents for each generation per prompt, using mps friendly method
         batch_size = batch_size * num_images_per_prompt
@@ -390,14 +391,14 @@ class FluxFillPipeline(
                     " Make sure the number of images that you pass is divisible by the total requested batch size."
                 )
             masked_image_latents = masked_image_latents.repeat(batch_size // masked_image_latents.shape[0], 1, 1, 1)
-        if densepose_image_latents.shape[0] < batch_size:
-            if not batch_size % densepose_image_latents.shape[0] == 0:
-                raise ValueError(
-                    "The passed densepose images and the required batch size don't match. Images are supposed to be duplicated"
-                    f" to a total batch size of {batch_size}, but {densepose_image_latents.shape[0]} images were passed."
-                    " Make sure the number of images that you pass is divisible by the total requested batch size."
-                )
-            densepose_image_latents = densepose_image_latents.repeat(batch_size // densepose_image_latents.shape[0], 1, 1, 1)
+        # if densepose_image_latents.shape[0] < batch_size:
+        #     if not batch_size % densepose_image_latents.shape[0] == 0:
+        #         raise ValueError(
+        #             "The passed densepose images and the required batch size don't match. Images are supposed to be duplicated"
+        #             f" to a total batch size of {batch_size}, but {densepose_image_latents.shape[0]} images were passed."
+        #             " Make sure the number of images that you pass is divisible by the total requested batch size."
+        #         )
+        #     densepose_image_latents = densepose_image_latents.repeat(batch_size // densepose_image_latents.shape[0], 1, 1, 1)
         # 4. pack the masked_image_latents
         # batch_size, num_channels_latents, height, width -> batch_size, height//2 * width//2 , num_channels_latents*4
         masked_image_latents = self._pack_latents(
@@ -407,13 +408,13 @@ class FluxFillPipeline(
             height,
             width,
         )
-        densepose_image_latents = self._pack_latents(
-            densepose_image_latents,
-            batch_size,
-            num_channels_latents,
-            height,
-            width,
-        )
+        # densepose_image_latents = self._pack_latents(
+        #     densepose_image_latents,
+        #     batch_size,
+        #     num_channels_latents,
+        #     height,
+        #     width,
+        # )
         # 5.resize mask to latents shape we we concatenate the mask to the latents
         mask = mask[:, 0, :, :]  # batch_size, 8 * height, 8 * width (mask has not been 8x compressed)
         mask = mask.view(
@@ -435,7 +436,8 @@ class FluxFillPipeline(
         )
         mask = mask.to(device=device, dtype=dtype)
 
-        return mask, masked_image_latents,densepose_image_latents
+        # return mask, masked_image_latents,densepose_image_latents
+        return mask, masked_image_latents
 
     # Copied from diffusers.pipelines.flux.pipeline_flux.FluxPipeline.encode_prompt
     def encode_prompt(
@@ -750,6 +752,8 @@ class FluxFillPipeline(
     @replace_example_docstring(EXAMPLE_DOC_STRING)
     def __call__(
         self,
+        task_ids: torch.LongTensor,
+        category_ids: torch.LongTensor,
         prompt: Union[str, List[str]] = None,
         prompt_2: Optional[Union[str, List[str]]] = None,
         image: Optional[torch.FloatTensor] = None,
@@ -984,7 +988,7 @@ class FluxFillPipeline(
             #     device,
             #     generator,
             # )
-            mask, masked_image_latents, densepose_image_latents = self.prepare_mask_latents(
+            mask, masked_image_latents  = self.prepare_mask_latents(
                 mask_image,
                 masked_image,
                 densepose_image,
@@ -997,7 +1001,8 @@ class FluxFillPipeline(
                 device,
                 generator,
             )
-            masked_image_latents = torch.cat((masked_image_latents,densepose_image_latents, mask), dim=-1)
+            # masked_image_latents = torch.cat((masked_image_latents,densepose_image_latents, mask), dim=-1)
+            masked_image_latents = torch.cat((masked_image_latents, mask), dim=-1)
 
         num_warmup_steps = max(len(timesteps) - num_inference_steps * self.scheduler.order, 0)
         self._num_timesteps = len(timesteps)
@@ -1009,6 +1014,10 @@ class FluxFillPipeline(
         else:
             guidance = None
 
+        learnable_tokens = self.transformer.learnable_tokens  # attach to transformer for saving later
+        # task_ids = torch.tensor([0], device=device).expand(batch_size)  # 0 for try-on, 1 for inpaint
+        # category_ids = torch.tensor([0], device=device).expand(batch_size)  # 0 for upper_body etc.
+        task_tokens, category_tokens = learnable_tokens(task_ids, category_ids, is_training=False)
         # 7. Denoising loop
         with self.progress_bar(total=num_inference_steps) as progress_bar:
             for i, t in enumerate(timesteps):
@@ -1017,9 +1026,14 @@ class FluxFillPipeline(
 
                 # broadcast to batch dimension in a way that's compatible with ONNX/Core ML
                 timestep = t.expand(latents.shape[0]).to(latents.dtype)
-
+                packed_image_latents = torch.cat((latents, masked_image_latents), dim=2)
+                input_latents = torch.cat([
+                    packed_image_latents,
+                    task_tokens.unsqueeze(1),
+                    category_tokens.unsqueeze(1)
+                ], dim=1)
                 noise_pred = self.transformer(
-                    hidden_states=torch.cat((latents, masked_image_latents), dim=2),
+                    hidden_states=input_latents,
                     timestep=timestep / 1000,
                     guidance=guidance,
                     pooled_projections=pooled_prompt_embeds,
